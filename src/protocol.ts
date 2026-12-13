@@ -40,6 +40,8 @@ export type ChatRow = {
   itemsNeedYou: number
   /** Bot that started this agent as a worker, when it is one. */
   via: string | null
+  /** How the panel can close it, or null when Orca offers no way (chats). */
+  close: { kind: 'terminal'; worktreePath: string; paneKey: string } | null
   /** What a click does. */
   open:
     | { kind: 'bot-chat'; bot: string; chatId: string }
@@ -75,11 +77,18 @@ export type Board = {
   errors: string[]
 }
 
+/** A bot's picture: its uploaded image, or its mascot drawn on its color. */
+export type BotAvatar = { src: string | null; color: string | null }
+
+export type CloseRequest = NonNullable<ChatRow['close']>
+
 export type BoardRequest = {
   /** Finished within this many minutes reads as Done, then Idle. */
   doneWindowMin?: number
   /** Read token counts from Agent Session History (only when the field is shown). */
   tokens?: boolean
+  /** Read each chat's model from its transcript (only when the field is shown). */
+  model?: boolean
   /** Skip caches and read everything again. */
   force?: boolean
 }

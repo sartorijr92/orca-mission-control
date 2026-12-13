@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Board, ChatRow, Status } from './protocol'
-import { botSummary, countStatuses, flatRows, formatTokens, mergePrefs, passes, timeAgo, toggleFilter } from './view'
+import { botSummary, countStatuses, densityOf, initials, withDensity, flatRows, formatTokens, mergePrefs, passes, timeAgo, toggleFilter } from './view'
 
 function row(id: string, status: Status, updatedAt = 0): ChatRow {
   return {
@@ -19,6 +19,7 @@ function row(id: string, status: Status, updatedAt = 0): ChatRow {
     workers: { running: 0, needsYou: 0, failed: 0 },
     itemsNeedYou: 0,
     via: null,
+    close: null,
     open: null
   }
 }
@@ -72,4 +73,21 @@ test('times and tokens format short', () => {
   assert.equal(formatTokens(1234), '1.2k')
   assert.equal(formatTokens(15_593_534), '16M')
   assert.equal(formatTokens(null), '')
+})
+
+test('density is one of three, and compact wins', () => {
+  let p = mergePrefs(null)
+  assert.equal(densityOf(p), 'default')
+  p = withDensity(p, 'comfortable')
+  assert.equal(densityOf(p), 'comfortable')
+  p = withDensity(p, 'compact')
+  assert.equal(densityOf(p), 'compact')
+  assert.equal(p.comfortable, false)
+})
+
+test('initials for pictureless cards', () => {
+  assert.equal(initials('Happy Feet'), 'HF')
+  assert.equal(initials('kodus-ai'), 'KA')
+  assert.equal(initials('QA'), 'QA')
+  assert.equal(initials('🌟'), '?')
 })

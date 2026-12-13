@@ -65,11 +65,14 @@ export type RawItem = { botName: string; chatId: string | null; number: number }
 
 export type RawSession = {
   sessionId: string
+  agent?: string
   workspaceId: string | null
   title: string
   totalTokens: number
   running: boolean
   updatedAt: number
+  /** The LLM its transcript last named, when the worker could read it. */
+  model?: string | null
 }
 
 /** The last outcome an `agent.status.changed` event reported for a session, when it failed. */
@@ -184,7 +187,7 @@ function decide(
   return { status: 'idle', why: agent ? 'Idle' : 'No open pane' }
 }
 
-function tokensFor(ctx: Ctx, workspaceId: string | undefined, title: string): number | null {
+function sessionFor(ctx: Ctx, workspaceId: string | undefined, title: string): RawSession | null {
   const sessions = ctx.inputs.sessions
   if (!sessions || !workspaceId) return null
   let best: RawSession | null = null
@@ -194,7 +197,7 @@ function tokensFor(ctx: Ctx, workspaceId: string | undefined, title: string): nu
       best = s
     }
   }
-  return best ? best.totalTokens : null
+  return best
 }
 
 function maxTime(...values: Array<number | null | undefined>): number | null {
@@ -228,6 +231,7 @@ function botRow(ctx: Ctx, bot: RawBot): BotRow {
     const { status, why } = decide(ctx, chat.id, agent, updatedAt, workers, itemCount)
     const title = chat.home ? 'Home' : clean(chat.title, 120) || 'New chat'
     const folderId = workspaceKeyOf(agent?.worktreeId).id
+    const session = sessionFor(ctx, folderId, title)
     const row: ChatRow = {
       id: chat.id,
       kind: 'bot-chat',
@@ -235,8 +239,8 @@ function botRow(ctx: Ctx, bot: RawBot): BotRow {
       status,
       why,
       updatedAt,
-      model: bot.agent ?? agent?.agent ?? null,
-      tokens: tokensFor(ctx, folderId, title),
+      model: session?.model ?? bot.agent ?? agent?.agent ?? null,
+      tokens: session ? session.totalTokens : null,
       preview: clean(chat.lastSaid ?? agent?.lastAssistantMessage ?? chat.lastAsked),
       workspace: bot.name,
       project: null,
@@ -244,6 +248,7 @@ function botRow(ctx: Ctx, bot: RawBot): BotRow {
       workers,
       itemsNeedYou: itemCount,
       via: null,
+      close: null,
       open: { kind: 'bot-chat', bot: bot.name, chatId: chat.id }
     }
     // Open: Orca has a pane for it, or something it started still needs watching.
@@ -275,6 +280,7 @@ function botRow(ctx: Ctx, bot: RawBot): BotRow {
       workers,
       itemsNeedYou: 0,
       via: null,
+      close: null,
       open: { kind: 'bot-chat', bot: bot.name, chatId: session }
     })
   }
@@ -291,6 +297,13 @@ function botRow(ctx: Ctx, bot: RawBot): BotRow {
   }
 }
 
+/** Worker records name `agent/model` (`claude/claude-opus-5-5`); the model is the part after the slash. */
+export function modelOfWorker(agent: string | null | undefined): string | null {
+  if (!agent) return null
+  const at = agent.indexOf('/')
+  return at >= 0 ? agent.slice(at + 1) || null : null
+}
+
 function agentRow(ctx: Ctx, agent: RawAgent): ChatRow {
   const id = String(agent.orcaSessionId ?? agent.paneKey ?? '')
   const key = workspaceKeyOf(agent.worktreeId)
@@ -302,6 +315,10 @@ function agentRow(ctx: Ctx, agent: RawAgent): ChatRow {
   const workers = summarizeWorkers(ctx, id)
   const { status, why } = decide(ctx, id, agent, updatedAt, workers, 0, unread)
   const title = clean(agent.title, 160) || clean(ws?.name) || 'Agent'
+  const session = sessionFor(ctx, ws?.id, String(agent.title ?? ''))
+  const worktreePath = key.path ?? ws?.path ?? null
+  // Only a terminal agent's pane can be closed from outside Orca's window (`orca terminal close`).
+  const closable = agent.kind === 'terminal' && !!agent.paneKey && !!worktreePath
   return {
     id,
     kind: 'agent',
@@ -309,8 +326,8 @@ function agentRow(ctx: Ctx, agent: RawAgent): ChatRow {
     status,
     why,
     updatedAt,
-    model: worker?.agent ?? agent.agent ?? null,
-    tokens: tokensFor(ctx, ws?.id, String(agent.title ?? '')),
+    model: session?.model ?? modelOfWorker(worker?.agent) ?? agent.agent ?? null,
+    tokens: session ? session.totalTokens : null,
     preview: clean(agent.lastAssistantMessage),
     workspace: ws?.name ?? agent.workspace ?? null,
     project: ws?.project ?? agent.repo ?? (ws?.kind === 'folder' ? 'Folders' : null),
@@ -318,6 +335,7 @@ function agentRow(ctx: Ctx, agent: RawAgent): ChatRow {
     workers,
     itemsNeedYou: 0,
     via: viaBot?.name ?? null,
+    close: closable ? { kind: 'terminal', worktreePath: worktreePath!, paneKey: String(agent.paneKey) } : null,
     open: ws ? { kind: 'workspace', workspaceId: ws.id } : null
   }
 }

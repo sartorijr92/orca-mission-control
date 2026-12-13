@@ -2,6 +2,7 @@
 // the panel. It never types into a terminal or changes an agent; the only action is showing a chat.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { orcaJson } from './cli'
+import { botAvatar, claudeSessionModel } from './local-files'
 import {
   buildBoard,
   type Outcome,
@@ -13,7 +14,7 @@ import {
   type RawWorker,
   type RawWorkspace
 } from './model'
-import type { Board, BoardRequest, OpenRequest, OpenResult } from './protocol'
+import type { Board, BoardRequest, CloseRequest, OpenRequest, OpenResult } from './protocol'
 
 const BOTS_TTL = 30_000
 const CHATS_TTL = 15_000
@@ -172,8 +173,16 @@ export default function activate(orca: OrcaWorkerApi): void {
         return { workspaces: [] as RawWorkspace[] }
       }),
       readWorkers(errors),
-      req.tokens ? readSessions(now, errors) : Promise.resolve(null)
+      req.tokens || req.model ? readSessions(now, errors) : Promise.resolve(null)
     ])
+    // The real model, from each session's transcript (Claude Code only): only the running ones and
+    // the newest, so a big history costs nothing.
+    const withModels =
+      req.model && sessionList
+        ? sessionList.map((s, i) =>
+            s.agent === 'claude' && (s.running || i < 200) ? { ...s, model: claudeSessionModel(s.sessionId) } : s
+          )
+        : sessionList
     const agents = agentsR.agents ?? []
 
     // A pane in a bot's home whose chat the cache has not seen: read that bot's chats again now.
@@ -208,7 +217,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       workspaces: (workspacesR.workspaces ?? []) as RawWorkspace[],
       workers,
       items: itemRows,
-      sessions: sessionList,
+      sessions: withModels,
       outcomes,
       errors
     })
@@ -219,7 +228,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (board && !req.force && fresh(board, BOARD_TTL, now) && sameRequest(req, lastRequest)) {
       return Promise.resolve(board.value)
     }
-    lastRequest = { doneWindowMin: req.doneWindowMin, tokens: req.tokens }
+    lastRequest = { doneWindowMin: req.doneWindowMin, tokens: req.tokens, model: req.model }
     inflight ??= build(req)
       .then((value) => {
         board = { at: Date.now(), value }
@@ -261,6 +270,31 @@ export default function activate(orca: OrcaWorkerApi): void {
     return getBoard((input ?? {}) as BoardRequest) as any
   })
 
+  orca.panels.handle('avatars.get', async (input) => {
+    const names = Array.isArray((input as any)?.names) ? ((input as any).names as unknown[]).map(String).slice(0, 64) : []
+    const out: Record<string, unknown> = {}
+    for (const name of names) out[name] = await botAvatar(name)
+    return out as any
+  })
+
+  // Closing is offered only for terminal agents: `orca terminal close` stops one pane by its handle.
+  // Orca has no command or plugin method that closes a chat tab.
+  orca.panels.handle('chat.close', async (input): Promise<OpenResult> => {
+    const req = (input ?? {}) as CloseRequest
+    if (req.kind !== 'terminal' || !req.worktreePath || !req.paneKey) return { ok: false, error: 'This chat cannot be closed from a plugin.' }
+    try {
+      const list = await orcaJson<{ terminals: any[] }>(['terminal', 'list', '--worktree', `path:${req.worktreePath}`])
+      const term = (list.terminals ?? []).find((t) => `${t.tabId}:${t.leafId}` === req.paneKey)
+      if (!term?.handle) return { ok: false, error: 'That terminal is not running any more.' }
+      await orcaJson(['terminal', 'close', '--terminal', String(term.handle)])
+      board = undefined
+      schedulePush()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    }
+  })
+
   orca.panels.handle('chat.open', async (input): Promise<OpenResult> => {
     const req = (input ?? {}) as OpenRequest
     try {
@@ -282,7 +316,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 }
 
 function sameRequest(a: BoardRequest, b: BoardRequest): boolean {
-  return (a.doneWindowMin ?? 30) === (b.doneWindowMin ?? 30) && !!a.tokens === !!b.tokens
+  return (a.doneWindowMin ?? 30) === (b.doneWindowMin ?? 30) && !!a.tokens === !!b.tokens && !!a.model === !!b.model
 }
 
 /** `structured-agent-session-<orcaSessionId>:<pane>` → the session id. */

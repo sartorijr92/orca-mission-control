@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "mission-control",
   "name": "Mission Control",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One dense panel for every bot chat and agent chat: live status, filters, and a key to jump to what needs you.",
   "author": { "name": "Junior Sartori" },
   "license": "MIT",

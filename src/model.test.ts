@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildBoard, type BoardInputs, type RawAgent, type RawChat } from './model'
+import { buildBoard, modelOfWorker, type BoardInputs, type RawAgent, type RawChat } from './model'
 import { parseTime, sessionIdOfPane } from './worker'
 
 const NOW = 1_800_000_000_000
@@ -219,4 +219,38 @@ test('pane keys and dispatch times parse', () => {
   assert.equal(sessionIdOfPane('pty-1'), null)
   assert.equal(parseTime('2026-12-13 12:01:22'), Date.UTC(2026, 11, 13, 12, 1, 22))
   assert.equal(parseTime(null), null)
+})
+
+test('only terminal agents carry a close; chats never do', () => {
+  const b = buildBoard(
+    inputs({
+      agents: [
+        ...inputs().agents,
+        { orcaSessionId: 't1', kind: 'terminal', state: 'done', worktreeId: 'r::/w/lumpfish', title: 'MASTER', paneKey: 'tab:leaf' },
+        { orcaSessionId: id(60), kind: 'chat', state: 'done', worktreeId: 'r::/w/lumpfish', title: 'Chat', paneKey: 'structured-agent-session-x' }
+      ]
+    })
+  )
+  const rows = b.projects[0].chats
+  assert.deepEqual(rows.find((c) => c.title === 'MASTER')!.close, { kind: 'terminal', worktreePath: '/w/lumpfish', paneKey: 'tab:leaf' })
+  assert.equal(rows.find((c) => c.title === 'Chat')!.close, null)
+  assert.ok(b.bots.every((x) => x.chats.every((c) => c.close === null)))
+})
+
+test('the model comes from the session transcript, else the worker record, else the agent kind', () => {
+  const withSession = buildBoard(
+    inputs({
+      sessions: [{ sessionId: 's', workspaceId: QA_FOLDER, title: 'Home', totalTokens: 1, running: true, updatedAt: NOW, model: 'claude-haiku-5-5' }]
+    })
+  )
+  assert.equal(bot(withSession, 'QA').chats.find((c) => c.home)!.model, 'claude-haiku-5-5')
+  assert.equal(bot(withSession, 'Kobe').chats[0].model, 'claude')
+  const worker = buildBoard(
+    inputs({
+      agents: [{ orcaSessionId: id(99), state: 'working', worktreeId: 'r::/w/lumpfish', agent: 'claude' }],
+      workers: [{ dispatchId: 'd', state: 'ready', liveness: 'live', agent: 'claude/claude-opus-5-5', assigneeSessionId: id(99) }]
+    })
+  )
+  assert.equal(worker.projects[0].chats[0].model, 'claude-opus-5-5')
+  assert.equal(modelOfWorker('codex'), null)
 })

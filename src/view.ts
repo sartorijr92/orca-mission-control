@@ -14,6 +14,8 @@ export type Prefs = {
   filters: Status[]
   grouped: boolean
   compact: boolean
+  /** Cards per bot and project, with bot pictures (grouped view). Off while compact. */
+  comfortable: boolean
   fields: Fields
   doneWindowMin: number
   /** Accordion state by key (`bot:<id>`, `project:<name>`, `section:bots`…); absent means default. */
@@ -26,6 +28,7 @@ export const DEFAULT_PREFS: Prefs = {
   filters: [],
   grouped: true,
   compact: false,
+  comfortable: false,
   fields: { updated: true, model: false, tokens: false, preview: false, workspace: false },
   doneWindowMin: 30,
   open: {},
@@ -44,6 +47,23 @@ export function mergePrefs(saved: unknown): Prefs {
     doneWindowMin:
       typeof s.doneWindowMin === 'number' && s.doneWindowMin >= 1 ? Math.min(s.doneWindowMin, 1440) : 30
   }
+}
+
+export type Density = 'compact' | 'default' | 'comfortable'
+
+export function densityOf(prefs: Prefs): Density {
+  return prefs.compact ? 'compact' : prefs.comfortable ? 'comfortable' : 'default'
+}
+
+export function withDensity(prefs: Prefs, density: Density): Prefs {
+  return { ...prefs, compact: density === 'compact', comfortable: density === 'comfortable' }
+}
+
+/** One or two letters for a bot or project with no picture. */
+export function initials(name: string): string {
+  const words = name.replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return '?'
+  return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase()
 }
 
 export type Counts = Record<Status, number>

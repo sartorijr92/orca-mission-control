@@ -19,14 +19,16 @@ function cliEnv(): NodeJS.ProcessEnv {
 
 const ENV = cliEnv()
 
-/** Only these commands run; every one of them only reads, except opening a chat tab. */
+/** Only these commands run. All read, except opening a chat tab and closing a terminal the person confirmed. */
 const ALLOWED = new Set([
   'bot list',
   'bot chats',
   'bot item',
   'agent list',
   'orchestration worker-list',
-  'orchestration dispatch-show'
+  'orchestration dispatch-show',
+  'terminal list',
+  'terminal close'
 ])
 
 let inflight = 0
